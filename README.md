@@ -61,6 +61,32 @@ new nodes or cards, the done screen says so.
 > [!NOTE]
 > Signing in (Steam, transfer or credential) signs the game out wherever it is open. Close the game first and reopen it afterwards.
 
+## Holoworks tracker (hidden)
+Click the App Icon (Kobo Kanaeru) in the top left of the app to switch to the **holoworks tracker**, and click it again to switch back.
+The app always opens as the exporter.
+
+Every holomem has an achievement for completing Holoworks with them as a Member. It pays out Green Cubes at these counts:
+
+| Holoworks count | 1 | 5 | 10 | 30 | 50 | 100 | 200 | 300 | 400 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Green Cubes | 20 | 20 | 20 | 30 | 30 | 30 | 40 | 40 | 40 |
+
+The tracker signs in the same way as an export and saves `<user id>.holoworks.xlsx`, a spreadsheet with every holomem by generation:
+
+| Column | |
+| --- | --- |
+| Holoworks | how many times you've completed Holoworks with them |
+| Remaining | how many more Holoworks until 400, the last tier |
+| Current Tier | the last tier you've reached (its Holoworks count) |
+| Until Next | how many more Holoworks until the next tier |
+| Next Tier | the next tier (its Holoworks count) |
+| Next Cubes | Green Cubes you'll get when you reach the next tier |
+| Cubes Left | Green Cubes from every tier you haven't reached yet |
+
+Tiers you've already reached count as collected, since achievements are usually claimed right away.
+The Holoworks counts are plain numbers, so you can update one yourself and its row recalculates.
+It opens in Excel, Google Sheets or Numbers.
+
 ## Sources (`--source`)
 
 | source | platform | how |
@@ -137,6 +163,9 @@ Basic knowledge on how to intercept network requests (or use a proxy) is require
 *Easy for non-Android devices. Requires a rooted Android device if used on Android.
 
 ## Changelog
+
+### 1.3.0
+- New hidden **holoworks tracker**: click the App Icon (Kobo Kanaeru) in the top left to switch to it. It saves a spreadsheet of the Green Cubes each holomem's Holoworks achievement still has to give. See [Holoworks tracker](#holoworks-tracker-hidden).
 
 ### 1.2.2
 - The app remembers your **Export for** switches (holodori.best and HoshiDori) for next time.
