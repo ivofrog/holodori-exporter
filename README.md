@@ -5,7 +5,7 @@ Export your **hololive Dreams** game account into a portable **`.hdbest` profile
 This is a fork of [HolodoriDB/holodori-profile-export](https://github.com/HolodoriDB/holodori-profile-export)
 that adds the HoshiDori export and a redesigned app.
 
-> Last updated: v1.3.0 hololive Dreams · v5.9.0 holodori.best · v1.33.1 HoshiDori
+> Last updated: v1.3.0 hololive Dreams · v5.11.1 holodori.best · v1.33.3 HoshiDori
 
 The profile file is an unencrypted gzipped json file.
 
@@ -30,7 +30,7 @@ It will create a `<user id>.hdbest` file. Upload that on holodori.best to import
 
 ## HoshiDori inventory file (`--hoshidori`)
 Also writes `<user id>.hoshidori.json` (for HoshiDori **Inventory → Import JSON**) and `<user id>.hoshidori-holoboards.json` (for **Holoboard → ⋯ → Import JSON**).
-In the window app, use the **Export for** switches (holodori.best and HoshiDori, both on by default). Each file is always complete.
+In the window app, use the **Export for** switches (holodori.best is on and HoshiDori is off the first time; after that, the app remembers your choice). Each file is always complete.
 
 ```bash
 python main.py --source steam --hoshidori
@@ -83,7 +83,7 @@ Launch the game on this PC and log in at least once. It reads the newest credent
 
 If it's somewhere else, pick the folder in the app (**Change…** next to *Game data folder*) or pass `--steam-folder "<path to the hololive-Dreams folder>"`.
 
-The app remembers your region, save-to folder and game data folder for next time, in a small `settings.json`
+The app remembers your region, save-to folder, game data folder and **Export for** switches for next time, in a small `settings.json`
 (Windows: `%APPDATA%\holodori-exporter`, macOS: `~/Library/Application Support/holodori-exporter`,
 Linux: `~/.config/holodori-exporter`). It never stores a sign-in or any account data.
 
@@ -137,6 +137,14 @@ Basic knowledge on how to intercept network requests (or use a proxy) is require
 *Easy for non-Android devices. Requires a rooted Android device if used on Android.
 
 ## Changelog
+
+### 1.2.2
+- The app remembers your **Export for** switches (holodori.best and HoshiDori) for next time.
+- HoshiDori export is off by default the first time you open the app.
+- On Linux, the title bar now turns dark to match the app (GNOME and most similar desktops).
+- The step numbers in the sidebar stay the same size, so the step names no longer shift when you move to the next step.
+- On Windows, the app no longer shows boxes and text filling in when it opens or when you go to the next step.
+- **Fixed:** the divider line above "Runs entirely on this device" in the sidebar was missing on Windows.
 
 ### 1.2.1 (bug fix)
 - **Fixed:** exporting without **Import HoshiDori Inventory** reset your HoshiDori defaults (oshi, ranks and materials). Defaults are now only written when you import your HoshiDori inventory.
