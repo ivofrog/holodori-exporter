@@ -141,10 +141,7 @@ Basic knowledge on how to intercept network requests (or use a proxy) is require
 ### 1.2.2
 - The app remembers your **Export for** switches (holodori.best and HoshiDori) for next time.
 - HoshiDori export is off by default the first time you open the app.
-- On Linux, the title bar now turns dark to match the app (GNOME and most similar desktops).
-- The step numbers in the sidebar stay the same size, so the step names no longer shift when you move to the next step.
-- On Windows, the app no longer shows boxes and text filling in when it opens or when you go to the next step.
-- **Fixed:** the divider line above "Runs entirely on this device" in the sidebar was missing on Windows.
+- Minor visual tweaks.
 
 ### 1.2.1 (bug fix)
 - **Fixed:** exporting without **Import HoshiDori Inventory** reset your HoshiDori defaults (oshi, ranks and materials). Defaults are now only written when you import your HoshiDori inventory.
