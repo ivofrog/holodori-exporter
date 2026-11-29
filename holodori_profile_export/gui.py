@@ -12,7 +12,7 @@ import customtkinter as ctk
 import tkinter as tk
 from tkinter import filedialog
 
-from . import __version__, hoshidori, settings, text
+from . import __version__, holoworks, hoshidori, settings, text
 from .client import GameClient
 from .sources import credential, steam, transfer
 
@@ -94,30 +94,50 @@ def _blend_titlebar(window, bg: str, fg: str) -> None:
         pass
 
 
+# Two looks: holodori exporter (Kobo Kanaeru: deep rain-navy with Kobo cyan) and the hidden
+# holoworks tracker (Houshou Marine: deep pirate crimson, Marine red and gold).
+THEMES = {
+    "exporter": dict(
+        BG="#0b151f", PANEL="#141f2c", SOFT="#111b28", CONTROL="#1a2735", LINE="#293245", EDGE="#24434f",
+        TEXT="#e7eaf3", MUTED="#a4aec3", FAINT="#6f7a90",
+        ACCENT="#62d4e4", ACCENT_HOVER="#4cc2d4", ACCENT_SOFT="#1d3542", ACCENT_SEG="#245b67", ON_ACCENT="#0b151f",
+        OK="#f0757a", OK_SOFT="#3b2328", WHITE="#f4f6fa", WHITE_HOVER="#dde3ec",
+        WARN="#f4c16f", WARN_SOFT="#2c2416", ERR="#ff5c6c", ERR_SOFT="#3d1a22", BORDER_HI="#3a4660",
+    ),
+    "holoworks": dict(
+        BG="#130b0f", PANEL="#1e1117", SOFT="#190e13", CONTROL="#28171f", LINE="#3a2630", EDGE="#4d1e2b",
+        TEXT="#f4eaed", MUTED="#c5adb5", FAINT="#8c737b",
+        ACCENT="#e0284f", ACCENT_HOVER="#c81f43", ACCENT_SOFT="#3a1521", ACCENT_SEG="#8a1a33", ON_ACCENT="#130b0f",
+        OK="#f5c542", OK_SOFT="#3a2f12", WHITE="#f8f4f5", WHITE_HOVER="#e8dfe2",
+        WARN="#ff9d4d", WARN_SOFT="#33200f", ERR="#ff5c6c", ERR_SOFT="#3d1a22", BORDER_HI="#5a3a46",
+    ),
+}
+
+
 class C:
-    """Colors: a Kobo Kanaeru theme (deep rain-navy with Kobo cyan)."""
+    """Current colors (see THEMES and _apply_theme)."""
 
     BG = "#0b151f"          # page
     PANEL = "#141f2c"       # cards / sidebar
     SOFT = "#111b28"        # tiles inside cards
     CONTROL = "#1a2735"     # inputs, ghost buttons
     LINE = "#293245"        # hairlines
-    EDGE = "#24434f"        # teal-tinted card edge
+    EDGE = "#24434f"        # tinted card edge
     TEXT = "#e7eaf3"
     MUTED = "#a4aec3"
     FAINT = "#6f7a90"
-    ACCENT = "#62d4e4"      # Kobo cyan
+    ACCENT = "#62d4e4"
     ACCENT_HOVER = "#4cc2d4"
     ACCENT_SOFT = "#1d3542" # selected / active
     ACCENT_SEG = "#245b67"  # selected segment
     ON_ACCENT = "#0b151f"
-    OK = "#f0757a"          # Kobo coral red (highlights, done), between pale pink and her artwork's red
-    OK_SOFT = "#3b2328"     # faint coral tint (selected card, hovers)
-    WHITE = "#f4f6fa"       # main buttons (Kobo's white jacket)
+    OK = "#f0757a"          # highlights, done
+    OK_SOFT = "#3b2328"
+    WHITE = "#f4f6fa"       # main buttons
     WHITE_HOVER = "#dde3ec"
     WARN = "#f4c16f"
     WARN_SOFT = "#2c2416"
-    ERR = "#ff5c6c"         # errors: a stronger red than the pale "done" red
+    ERR = "#ff5c6c"
     ERR_SOFT = "#3d1a22"
     # kept so older code paths still resolve
     SURFACE = PANEL
@@ -125,6 +145,14 @@ class C:
     BORDER = LINE
     BORDER_HI = "#3a4660"
     SIDEBAR = PANEL
+
+
+def _apply_theme(mode: str) -> None:
+    for k, v in THEMES[mode].items():
+        setattr(C, k, v)
+    C.SURFACE = C.SIDEBAR = C.PANEL
+    C.SURFACE_HI = C.CONTROL
+    C.BORDER = C.LINE
 
 
 # One font family everywhere: Inter if it's installed, otherwise the system's own UI font
@@ -166,7 +194,10 @@ _SOURCES = [
     ("transfer", text.UI_SRC_TRANSFER, text.UI_SRC_TRANSFER_DESC, "⇄"),
     ("credential", text.UI_SRC_CREDENTIAL, text.UI_SRC_CREDENTIAL_DESC, "\u2630"),  # ☰ three-bar icon
 ]
-_STEPS = [text.UI_STEP_METHOD, text.UI_STEP_ACCOUNT, text.UI_STEP_EXPORT]
+_STEPS = {
+    "exporter": [text.UI_STEP_METHOD, text.UI_STEP_ACCOUNT, text.UI_STEP_EXPORT],
+    "holoworks": [text.UI_STEP_METHOD, text.UI_STEP_ACCOUNT, text.HW_STEP_SHEET],
+}
 
 
 def _open_folder(path: str) -> None:
@@ -183,6 +214,9 @@ def _open_folder(path: str) -> None:
 
 class App(ctk.CTk):
     def __init__(self) -> None:
+        self.mode = "exporter"  # always opens as the exporter; the sidebar picture switches modes
+        _apply_theme(self.mode)
+        self._busy = False
         _set_macos_app_name(text.GUI_TITLE)  # must happen before the Tk window exists
         super().__init__(fg_color=C.BG)
         try:
@@ -240,6 +274,37 @@ class App(ctk.CTk):
         self.after(50, self._first_show)
         self.bind("<Configure>", self._on_resize, add="+")
 
+    # ------------------------------------------------------------ modes
+
+    def _t(self, name: str) -> str:
+        """A piece of UI text for the current mode (holoworks versions start with HW_)."""
+        if self.mode == "holoworks":
+            alt = getattr(text, "HW_" + name.removeprefix("UI_").removeprefix("GUI_"), None)
+            if alt is not None:
+                return alt
+        return getattr(text, name)
+
+    @property
+    def _steps(self) -> list[str]:
+        return _STEPS[self.mode]
+
+    def _switch_mode(self, _e=None) -> None:
+        """Clicking the sidebar picture switches between the exporter and the holoworks tracker."""
+        if self._busy:
+            return  # never in the middle of signing in
+        self.mode = "holoworks" if self.mode == "exporter" else "exporter"
+        _apply_theme(self.mode)
+        self.configure(fg_color=C.BG)
+        self.title(self._t("GUI_TITLE"))
+        self._set_icon()
+        for w in self.sidebar.winfo_children():
+            w.destroy()
+        self.sidebar.configure(fg_color=C.PANEL, border_color=C.EDGE, bg_color=C.BG)
+        self.main.configure(fg_color=C.BG)
+        self._build_sidebar()
+        self._step_source()
+        _blend_titlebar(self, C.BG, C.TEXT)
+
     # ------------------------------------------------------------ chrome
 
     def _set_icon(self) -> None:
@@ -247,68 +312,104 @@ class App(ctk.CTk):
         try:
             from PIL import Image, ImageTk
 
-            path = files("holodori_profile_export") / "assets" / "icon.webp"
+            name = "icon-holoworks.webp" if self.mode == "holoworks" else "icon.webp"
+            path = files("holodori_profile_export") / "assets" / name
             with Image.open(str(path)) as im:
                 rgba = im.convert("RGBA")
                 self._icon = ImageTk.PhotoImage(rgba.resize((256, 256), Image.LANCZOS))
-                if sys.platform == "win32" and not getattr(self, "_ico_set", False):
+                if sys.platform == "win32" and getattr(self, "_ico_set", None) != self.mode:
                     # Windows' title bar and taskbar use an .ico. Setting one also stops customtkinter
                     # from putting its own logo there a moment after the window opens.
                     import tempfile
 
-                    ico = os.path.join(tempfile.gettempdir(), "holodori-exporter-icon.ico")
+                    ico = os.path.join(tempfile.gettempdir(), f"holodori-exporter-icon-{self.mode}.ico")
                     rgba.save(ico, sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
                     self.iconbitmap(ico)
-                    self._ico_set = True
+                    self._ico_set = self.mode
             self.iconphoto(True, self._icon)
         except Exception:
             pass
 
-    def _logo_image(self, size: int):
+    def _logo_image(self, size: int, ring: str | None = None, box: int | None = None):
         """The round app picture for the sidebar (needs Pillow); None if it can't be loaded.
 
         Resized once, straight from the 192px original to the exact pixel size it's drawn at, then
-        lightly sharpened, so it doesn't go soft from being scaled twice.
+        lightly sharpened, so it doesn't go soft from being scaled twice. With box, the picture sits
+        centered in a box x box image, and ring draws a smooth circle of that color around it (the
+        hover ring is part of the picture so it's always a perfect circle).
         """
         try:
-            from PIL import Image, ImageFilter
+            from PIL import Image, ImageDraw, ImageFilter
 
             try:
                 scale = float(ctk.ScalingTracker.get_widget_scaling(self))
             except Exception:
                 scale = 1.0
             px = max(1, round(size * scale))
-            path = files("holodori_profile_export") / "assets" / "logo.webp"
+            name = "logo-holoworks.webp" if self.mode == "holoworks" else "logo.webp"
+            path = files("holodori_profile_export") / "assets" / name
             with Image.open(str(path)) as im:
                 img = im.convert("RGBA").resize((px, px), Image.LANCZOS)
             img = img.filter(ImageFilter.UnsharpMask(radius=0.6, percent=60, threshold=1))
-            self._logo = ctk.CTkImage(light_image=img, dark_image=img, size=(size, size))
-            return self._logo
+            out_size = size
+            if box:
+                bpx = max(px, round(box * scale))
+                canvas = Image.new("RGBA", (bpx, bpx), (0, 0, 0, 0))
+                if ring:
+                    k = 4  # draw big, then shrink, for smooth edges
+                    big = Image.new("RGBA", (bpx * k, bpx * k), (0, 0, 0, 0))
+                    w = max(1, round(2 * scale)) * k
+                    ImageDraw.Draw(big).ellipse(
+                        (w // 2, w // 2, bpx * k - 1 - w // 2, bpx * k - 1 - w // 2),
+                        outline=ring, width=w,
+                    )
+                    canvas = big.resize((bpx, bpx), Image.LANCZOS)
+                off = (bpx - px) // 2
+                canvas.alpha_composite(img, (off, off))
+                img, out_size = canvas, box
+            return ctk.CTkImage(light_image=img, dark_image=img, size=(out_size, out_size))
         except Exception:
             return None
 
     def _build_sidebar(self) -> None:
         sb = self.sidebar
         head = ctk.CTkFrame(sb, fg_color="transparent")
-        head.pack(fill="x", padx=18, pady=(20, 0))
-        logo = self._logo_image(34)
-        if logo is not None:
-            ctk.CTkLabel(head, text="", image=logo, width=34, height=34).pack(side="left")
+        head.pack(fill="x", padx=14, pady=(16, 0))
+        # The picture is also the (hidden) switch between the exporter and the holoworks tracker:
+        # no label, but on hover it gets a ring and a hand cursor so it looks clickable.
+        plain = self._logo_image(34, box=42)
+        ringed = self._logo_image(34, ring=C.ACCENT, box=42)
+        self._logos = (plain, ringed)  # keep references so Tk doesn't drop the images
+        if plain is not None:
+            pic = ctk.CTkLabel(head, text="", image=plain, width=42, height=42)
+            hover_on = lambda _e=None: pic.configure(image=ringed)  # noqa: E731
+            hover_off = lambda _e=None: pic.configure(image=plain)  # noqa: E731
         else:
-            ctk.CTkLabel(head, text="\u2602", font=F(18, "bold"), text_color=C.ACCENT).pack(side="left")
-        ctk.CTkLabel(head, text=text.UI_APP_NAME, font=F(15, "bold"), text_color=C.OK).pack(
-            side="left", padx=(8, 0)
+            pic = ctk.CTkLabel(head, text="\u2602", font=F(18, "bold"), text_color=C.ACCENT, width=42, height=42)
+            hover_on = hover_off = lambda _e=None: None  # noqa: E731
+        pic.pack(side="left")
+        # customtkinter draws each widget on inner Tk canvases/labels, so set these on all of them
+        for w in (pic, *pic.winfo_children()):
+            try:
+                tk.Misc.configure(w, cursor="hand2")
+            except Exception:
+                pass
+            tk.Misc.bind(w, "<Enter>", hover_on, "+")
+            tk.Misc.bind(w, "<Leave>", hover_off, "+")
+            tk.Misc.bind(w, "<Button-1>", lambda _e: self.after(1, self._switch_mode), "+")
+        ctk.CTkLabel(head, text=self._t("UI_APP_NAME"), font=F(15, "bold"), text_color=C.OK).pack(
+            side="left", padx=(6, 0)
         )
         ctk.CTkLabel(
-            sb, text=text.UI_APP_TAGLINE, font=F(12), text_color=C.MUTED,
+            sb, text=self._t("UI_APP_TAGLINE"), font=F(12), text_color=C.MUTED,
             justify="left", anchor="w", wraplength=184,
         ).pack(fill="x", padx=18, pady=(8, 22))
 
-        ctk.CTkLabel(sb, text=text.UI_NAV_SECTION, font=M(11), text_color=C.MUTED, anchor="w").pack(
+        ctk.CTkLabel(sb, text=self._t("UI_NAV_SECTION"), font=M(11), text_color=C.MUTED, anchor="w").pack(
             fill="x", padx=18, pady=(0, 6)
         )
         self._step_rows: list[tuple[ctk.CTkFrame, ctk.CTkLabel, ctk.CTkLabel]] = []
-        for i, name in enumerate(_STEPS):
+        for i, name in enumerate(self._steps):
             row = ctk.CTkFrame(sb, fg_color="transparent", corner_radius=12, height=40)
             row.pack(fill="x", padx=10, pady=2)
             # Fixed 34px wide, wider than any number or the check mark needs, so the pill is the same
@@ -334,7 +435,7 @@ class App(ctk.CTk):
             fill="x", pady=(8, 0)
         )
         ctk.CTkLabel(
-            foot, text=text.UI_LAST_UPDATED, font=F(10), text_color=C.FAINT, justify="left", anchor="w",
+            foot, text=self._t("UI_LAST_UPDATED"), font=F(10), text_color=C.FAINT, justify="left", anchor="w",
         ).pack(fill="x", pady=(2, 0))
 
     def _set_step(self, active: int, done_upto: int | None = None) -> None:
@@ -451,7 +552,8 @@ class App(ctk.CTk):
 
         head = self._card(wrap)
         head.pack(fill="x")
-        eyebrow = text.UI_EYEBROW.format(n=min(step + 1, len(_STEPS)), total=len(_STEPS), name=_STEPS[min(step, len(_STEPS) - 1)])
+        steps = self._steps
+        eyebrow = text.UI_EYEBROW.format(n=min(step + 1, len(steps)), total=len(steps), name=steps[min(step, len(steps) - 1)])
         ctk.CTkLabel(head, text=eyebrow.upper(), font=M(11), text_color=C.ACCENT, anchor="w").pack(
             fill="x", padx=22, pady=(14, 0)
         )
@@ -526,7 +628,7 @@ class App(ctk.CTk):
     # ------------------------------------------------------------ step 1: method + options
 
     def _step_source(self) -> None:
-        body, footer = self._screen(0, text.UI_S1_TITLE, text.UI_S1_SUB)
+        body, footer = self._screen(0, self._t("UI_S1_TITLE"), self._t("UI_S1_SUB"))
 
         # sign-in method: three tiles side by side
         self._label(body, text.UI_LABEL_METHOD)
@@ -567,7 +669,8 @@ class App(ctk.CTk):
             row=1, column=0, columnspan=2, sticky="w", pady=(6, 0)
         )
 
-        self._hsdr_panel(body)
+        if self.mode == "exporter":
+            self._hsdr_panel(body)
         self._primary(footer, text.UI_BTN_CONTINUE + "  \u2192", self._from_source).pack(side="right")
 
     def _source_card(self, parent, key: str, title: str, desc: str, glyph: str) -> ctk.CTkFrame:
@@ -752,7 +855,7 @@ class App(ctk.CTk):
             self._out_entry.insert(0, d)
 
     def _from_source(self) -> None:
-        if not (self.hdb.get() or self.hsdr.get()):
+        if self.mode == "exporter" and not (self.hdb.get() or self.hsdr.get()):
             self._target_err.configure(text=text.UI_ERR_PICK_ONE)
             return
         self.region = (self._region.get() or "US").lower()
@@ -766,7 +869,7 @@ class App(ctk.CTk):
         if self.source == "steam":
             body, footer = self._screen(1, text.UI_STEAM_TITLE, text.UI_STEAM_SUB)
             self._notice(body, text.UI_SIGNOUT_NOTE, "warn").pack(fill="x", pady=(0, 10))
-            self._notice(body, text.UI_STEAM_NOTE, "info").pack(fill="x", pady=(0, 14))
+            self._notice(body, self._t("UI_STEAM_NOTE"), "info").pack(fill="x", pady=(0, 14))
             self._steam_folder_row(body)
             self._summary(body)
         elif self.source == "credential":
@@ -791,7 +894,7 @@ class App(ctk.CTk):
             self._show_toggle(body, self._pwd)
             self._err = ctk.CTkLabel(body, text="", font=F(12), text_color=C.ERR, anchor="w")
             self._err.pack(fill="x", pady=(8, 0))
-        self._primary(footer, text.UI_BTN_START, self._run, width=170).pack(side="right")
+        self._primary(footer, self._t("UI_BTN_START"), self._run, width=170).pack(side="right")
         self._ghost(footer, "←  " + text.GUI_BTN_BACK, self._step_source).pack(side="left")
 
     def _show_toggle(self, parent, entry) -> None:
@@ -843,7 +946,7 @@ class App(ctk.CTk):
         rows = [
             (text.UI_SUM_REGION, self.region.upper()),
             (text.UI_SUM_SAVETO, self.out_dir),
-            (text.UI_SUM_FILES, "  +  ".join(
+            (text.UI_SUM_FILES, ".holoworks.xlsx" if self.mode == "holoworks" else "  +  ".join(
                 n for n, on in ((".hdbest", self.hdb.get()), (".hoshidori.json", self.hsdr.get())) if on
             )),
         ]
@@ -873,7 +976,8 @@ class App(ctk.CTk):
                 self._err.configure(text=text.UI_CRED_EMPTY)
                 return
 
-        body, footer = self._screen(2, text.UI_WORKING_TITLE, text.UI_WORKING_SUB, scroll=False)
+        self._busy = True  # no switching modes while signed in
+        body, footer = self._screen(2, self._t("UI_WORKING_TITLE"), text.UI_WORKING_SUB, scroll=False)
         self._bar = ctk.CTkProgressBar(
             body, mode="indeterminate", height=6, corner_radius=3, fg_color=C.CONTROL, progress_color=C.ACCENT
         )
@@ -895,6 +999,17 @@ class App(ctk.CTk):
         echo = lambda s: self.q.put(("log", s))  # noqa: E731
         try:
             with GameClient(self.region) as client:
+                if self.mode == "holoworks":
+                    # sign in the same way as an export, but make no export files: just the spreadsheet
+                    if self.source == "steam":
+                        steam.run(client, self.out_dir, echo=echo, hdbest=False, data_dir=self.steam_dir or None)
+                    elif self.source == "credential":
+                        credential.run(client, cred, self.out_dir, echo=echo, hdbest=False)
+                    else:
+                        transfer.run(client, mig, pwd, self.out_dir, echo=echo, hdbest=False)
+                    echo(text.HW_STATUS_SHEET)
+                    self.q.put(("done", {"holoworks": holoworks.export(client.user_data, self.out_dir)}))
+                    return
                 if self.source == "steam":
                     _, dest = steam.run(
                         client, self.out_dir, echo=echo, hdbest=bool(self.hdb.get()), data_dir=self.steam_dir or None
@@ -921,9 +1036,11 @@ class App(ctk.CTk):
                     self._log.see("end")
                     self._log.configure(state="disabled")
                 elif kind == "done":
+                    self._busy = False
                     self._show_done(payload)
                     return
                 elif kind == "error":
+                    self._busy = False
                     self._show_error(payload)
                     return
         except queue.Empty:
@@ -951,8 +1068,28 @@ class App(ctk.CTk):
         self._autowrap(hint_lbl, 8)
 
     def _show_done(self, info: dict) -> None:
-        body, footer = self._screen(2, text.UI_DONE_TITLE, text.UI_DONE_SUB, done_upto=3)
+        body, footer = self._screen(2, text.UI_DONE_TITLE, self._t("UI_DONE_SUB"), done_upto=3)
         scroll = body
+
+        hw = info.get("holoworks")
+        if hw:
+            dest = Path(hw["dest"])
+            folder = str(dest.parent)
+            self._file_card(
+                body, ".xlsx", C.OK, dest.name, folder,
+                text.HW_DONE_SHEET_HINT.format(left=hw["left"], members=hw["members"]),
+            )
+            if hw["maxed"]:
+                self._notice(body, text.HW_DONE_MAXED.format(n=hw["maxed"]), "ok").pack(fill="x", pady=(8, 0))
+            if hw["unknown"]:
+                self._notice(body, text.HW_DONE_UNKNOWN.format(n=len(hw["unknown"])), "warn").pack(fill="x", pady=(8, 0))
+            self._notice(body, text.UI_DONE_SIGNOUT, "info").pack(fill="x", pady=(8, 0))
+            self._primary(footer, text.GUI_BTN_CLOSE, self.destroy, width=130).pack(side="right")
+            self._ghost(footer, text.UI_BTN_OPEN_FOLDER, lambda: _open_folder(folder), width=140).pack(
+                side="right", padx=(0, 10)
+            )
+            self._ghost(footer, self._t("UI_BTN_AGAIN"), self._step_source, width=130).pack(side="left")
+            return
 
         hsdr = info.get("hsdr")
         folder = self.out_dir
