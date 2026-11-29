@@ -173,7 +173,7 @@ GUI_HSDR_DONE = "HoshiDori file saved to {dest}\n{owned}/{total} cards owned, {r
 UI_APP_NAME = "holodori exporter"
 UI_APP_TAGLINE = "Your hololive Dreams account, ready for holodori.best and HoshiDori."
 # Game and site versions this exporter was last checked against (shown in the sidebar footer).
-UI_LAST_UPDATED = "Last updated:\nv1.3.0 hololive Dreams\nv5.9.0 holodori.best\nv1.33.1 HoshiDori"
+UI_LAST_UPDATED = "Last updated:\nv1.3.0 hololive Dreams\nv5.11.1 holodori.best\nv1.33.3 HoshiDori"
 UI_PRIVACY = "Runs entirely on this device. Your sign-in details stay here."
 UI_STEP_METHOD = "Sign-in method"
 UI_STEP_ACCOUNT = "Account"

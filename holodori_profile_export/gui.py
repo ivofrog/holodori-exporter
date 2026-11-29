@@ -9,6 +9,7 @@ from importlib.resources import files
 from pathlib import Path
 
 import customtkinter as ctk
+import tkinter as tk
 from tkinter import filedialog
 
 from . import __version__, hoshidori, settings, text
@@ -42,7 +43,8 @@ def _blend_titlebar(window, bg: str, fg: str) -> None:
     """Color the system title bar like the app so the window looks borderless, while keeping the
     real title bar (dragging, buttons, resizing, taskbar/Dock all keep working). Best effort:
     Windows 11 takes the exact color, Windows 10 only goes dark, macOS shows the app background
-    through a transparent title bar, Linux is left to the desktop."""
+    through a transparent title bar, and Linux asks the desktop for its dark title bar (GNOME and
+    most GTK-based desktops honor it; the exact color is up to the desktop's theme)."""
     try:
         if sys.platform == "win32":
             import ctypes
@@ -77,6 +79,17 @@ def _blend_titlebar(window, bg: str, fg: str) -> None:
                 w.setTitlebarAppearsTransparent_(True)
                 w.setTitleVisibility_(1)  # NSWindowTitleHidden: the sidebar already shows the name
                 w.setBackgroundColor_(color)
+        else:
+            import shutil
+
+            if shutil.which("xprop"):
+                frame = int(window.wm_frame(), 16)  # the window manager's frame around the app
+                for wid in {frame, window.winfo_id()}:
+                    subprocess.run(
+                        ["xprop", "-id", str(wid), "-f", "_GTK_THEME_VARIANT", "8u",
+                         "-set", "_GTK_THEME_VARIANT", "dark"],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2,
+                    )
     except Exception:
         pass
 
@@ -180,6 +193,12 @@ class App(ctk.CTk):
         self.title(text.GUI_TITLE)
         self.geometry("1120x720")  # open at the minimum; _fit_window grows it only if the content needs more
         self.minsize(1120, 720)
+        # Open fully see-through and fade in only once the first screen is drawn (see _first_show).
+        # (Hiding the window instead doesn't help: Windows only draws the widgets once it's shown.)
+        try:
+            self.attributes("-alpha", 0.0)
+        except Exception:
+            pass
         self._set_icon()
         self.after(250, self._set_icon)
         self.after(50, lambda: _blend_titlebar(self, C.BG, C.TEXT))
@@ -191,8 +210,16 @@ class App(ctk.CTk):
         self.region = saved.get("region") if saved.get("region") in ("us", "as", "jp") else "us"
         out = saved.get("out_dir")
         self.out_dir = out if isinstance(out, str) and os.path.isdir(out) else os.getcwd()
-        self.hdb = ctk.BooleanVar(value=True)
-        self.hsdr = ctk.BooleanVar(value=True)
+        # first launch: holodori.best on, HoshiDori off; after that, whatever was used last time
+        want_hdb, want_hsdr = saved.get("export_hdbest", True), saved.get("export_hoshidori", False)
+        if not isinstance(want_hdb, bool) or not isinstance(want_hsdr, bool) or not (want_hdb or want_hsdr):
+            want_hdb, want_hsdr = True, False  # never start with nothing to export
+        self.hdb = ctk.BooleanVar(value=want_hdb)
+        self.hsdr = ctk.BooleanVar(value=want_hsdr)
+        for var in (self.hdb, self.hsdr):  # remember the Export for switches for next time
+            var.trace_add("write", lambda *_: settings.save(
+                export_hdbest=bool(self.hdb.get()), export_hoshidori=bool(self.hsdr.get())
+            ))
         self.hsdr_base = ""
         sd = saved.get("steam_dir")
         self.steam_dir = sd if isinstance(sd, str) and os.path.isdir(sd) else ""  # empty = found automatically
@@ -210,6 +237,7 @@ class App(ctk.CTk):
         self._build_sidebar()
         self._step_source()
         self._fit_job = None
+        self.after(50, self._first_show)
         self.bind("<Configure>", self._on_resize, add="+")
 
     # ------------------------------------------------------------ chrome
@@ -283,8 +311,10 @@ class App(ctk.CTk):
         for i, name in enumerate(_STEPS):
             row = ctk.CTkFrame(sb, fg_color="transparent", corner_radius=12, height=40)
             row.pack(fill="x", padx=10, pady=2)
+            # Fixed 34px wide, wider than any number or the check mark needs, so the pill is the same
+            # size in every state and the step names next to it never shift.
             badge = ctk.CTkLabel(
-                row, text=str(i + 1), width=22, height=22, corner_radius=11,
+                row, text=str(i + 1), width=34, height=22, corner_radius=11,
                 font=F(11, "bold"), fg_color=C.CONTROL, text_color=C.MUTED,
             )
             badge.pack(side="left", padx=(10, 0), pady=9)
@@ -294,7 +324,8 @@ class App(ctk.CTk):
 
         foot = ctk.CTkFrame(sb, fg_color="transparent")
         foot.pack(side="bottom", fill="x", padx=18, pady=18)
-        ctk.CTkFrame(foot, height=1, fg_color=C.LINE).pack(fill="x", pady=(0, 12))
+        # a plain Tk frame: customtkinter doesn't draw a 1px-tall frame on Windows
+        tk.Frame(foot, height=1, bg=C.LINE, bd=0, highlightthickness=0).pack(fill="x", pady=(0, 12))
         ctk.CTkLabel(
             foot, text=text.UI_PRIVACY, font=F(11), text_color=C.FAINT,
             justify="left", anchor="w", wraplength=186,
@@ -326,6 +357,50 @@ class App(ctk.CTk):
         return ctk.CTkFrame(parent, corner_radius=18, fg_color=C.PANEL, border_width=1, border_color=C.EDGE, **kw)
 
     _BASE_MIN = (1120, 720)
+
+    def _first_show(self) -> None:
+        """The window is on screen but see-through: let every widget draw, then make it visible,
+        so it never opens with boxes and text still appearing."""
+        try:
+            self.update_idletasks()
+            _blend_titlebar(self, C.BG, C.TEXT)
+            self.update()
+        except Exception:
+            pass
+        self.after(200, self._make_visible)  # time for Windows to finish painting everything
+        self.after(1500, self._make_visible)  # never stay see-through, whatever happens
+
+    def _make_visible(self) -> None:
+        try:
+            self.attributes("-alpha", 1.0)
+        except Exception:
+            pass
+
+    def _cover_while_drawing(self) -> None:
+        """Windows only: lay a plain background-colored panel over the content area while the next
+        step is built, so it shows a clean empty area instead of boxes and text appearing piece by
+        piece. Removed once the step is laid out, plus a short moment for Windows to finish
+        painting it underneath."""
+        if sys.platform != "win32":
+            return
+        import tkinter as tk
+
+        cover = tk.Frame(self.main, bg=C.BG, bd=0, highlightthickness=0)
+        cover.place(x=0, y=0, relwidth=1, relheight=1)
+        cover.lift()
+
+        def remove():
+            if cover.winfo_exists():
+                cover.destroy()
+
+        def uncover():
+            try:
+                self.update_idletasks()  # finish laying out and drawing the new step underneath
+            except Exception:
+                pass
+            self.after(40, remove)  # let Windows finish painting before the cover comes off
+
+        self.after_idle(uncover)  # runs after the caller has added this step's widgets
 
     def _fit_window(self) -> None:
         """Never let the window be smaller than its content needs, so nothing gets cut off.
@@ -370,6 +445,9 @@ class App(ctk.CTk):
         self._set_step(step, done_upto)
         wrap = ctk.CTkFrame(self.main, fg_color="transparent")
         wrap.pack(fill="both", expand=True, padx=(14, 14), pady=14)
+        if getattr(self, "_shown_once", False):
+            self._cover_while_drawing()  # only when switching steps, not when the app opens
+        self._shown_once = True
 
         head = self._card(wrap)
         head.pack(fill="x")
