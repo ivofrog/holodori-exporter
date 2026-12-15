@@ -84,14 +84,16 @@ class HdbestCapture:
             ud = self._userdata_from(path, flow.response.raw_content or b"")
             if not ud:
                 return
-            obj = profile.build(ud)
+            hdbest = not (opt("hoshidori") and opt("no_hdbest"))
+            obj = profile.build(ud, include_chats=hdbest)
             counts = profile.summary(obj)
             if not counts["cards"] and not counts["songs"]:
                 return  # pre-login/empty snapshot; keep waiting
             self.ud = ud
             self.done = True
-            if not (opt("hoshidori") and opt("no_hdbest")):
-                dest = profile.write(obj, ctx_out())
+            if hdbest:
+                print(text.CURRENT_AREA_WARNING)
+                dest = profile.write(obj, ctx_out(), region=flow.request.host.split(".", 1)[0])
                 print(
                     text.MITM_CAPTURED.format(
                         cards=counts["cards"], songs=counts["songs"], dest=dest

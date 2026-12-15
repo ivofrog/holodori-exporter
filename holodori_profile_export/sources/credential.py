@@ -3,7 +3,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from .. import profile, text
+from . import export_profile
+from .. import text
 from ..client import GameClient
 
 
@@ -13,9 +14,8 @@ def run(
     out_dir: str,
     echo: Callable[[str], None] = print,
     hdbest: bool = True,
+    scan_chats: bool = False,
 ) -> tuple[dict, Path | None]:
-    echo(text.STATUS_CREDENTIAL_LOGIN)
-    ud = client.user_get(client.auth_login(credential))
-    obj = profile.build(ud)
-    dest = profile.write(obj, out_dir) if hdbest else None  # off when only the HoshiDori file is wanted
-    return obj, dest
+    if not (hdbest and scan_chats):
+        echo(text.STATUS_CREDENTIAL_LOGIN)
+    return export_profile(client, lambda: credential, out_dir, echo, hdbest, scan_chats)

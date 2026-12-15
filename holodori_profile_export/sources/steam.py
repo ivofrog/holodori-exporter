@@ -6,7 +6,8 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from .. import profile, text
+from . import export_profile
+from .. import text
 from ..client import GameClient
 
 _REL = Path("AppData/LocalLow/QualiArts, Inc_/hololive-Dreams")
@@ -123,10 +124,9 @@ def run(
     echo: Callable[[str], None] = print,
     hdbest: bool = True,
     data_dir: str | Path | None = None,
+    scan_chats: bool = False,
 ) -> tuple[dict, Path | None]:
     cred = read_credential(data_dir)
-    echo(text.STATUS_STEAM_LOGIN)
-    ud = client.user_get(client.auth_login(cred))
-    obj = profile.build(ud)
-    dest = profile.write(obj, out_dir) if hdbest else None  # off when only the HoshiDori file is wanted
-    return obj, dest
+    if not (hdbest and scan_chats):
+        echo(text.STATUS_STEAM_LOGIN)
+    return export_profile(client, lambda: cred, out_dir, echo, hdbest, scan_chats)
