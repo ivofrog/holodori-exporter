@@ -1,7 +1,7 @@
 """Game data built into the exporter, so it doesn't need holodori.best while it runs.
 
-Snapshot of hololive Dreams v1.3.0, taken from the
-public data on https://holodori.best.
+Board costs and level data from hololive Dreams v1.3.0 on https://holodori.best.
+The card list also includes the December 2026 additions supported by HoshiDori.
 Every holomem's holoboard uses the same node costs, so one table covers all of them, including
 holomems added later as long as their boards reuse these node IDs.
 """
@@ -169,6 +169,7 @@ NODE_COSTS: dict[str, dict[str, int]] = {
 # Memory bonus: number of memories (posters) collected -> bonus in permil (tenths of a percent).
 # +0.2% per memory up to 30, then +0.1% each (8.0% at 50). The game's table stops at 50; past that the
 # exporter assumes it keeps going at +0.1% per memory (see hoshidori.memory_bonus_pct).
+MEMORY_BONUS_CAP_PERMIL = 200  # 20.0%, reached at 170 memories (holodori.best, game v1.3.1)
 MEMORY_EFFECTS: tuple[tuple[int, int], ...] = tuple(
     (n, 2 * n if n <= 30 else 60 + (n - 30)) for n in range(1, 51)
 )
@@ -241,5 +242,8 @@ CARD_IDS: tuple[str, ...] = (
     "card-06005-4-cmmn-0000-00",
     # v1.3.0 (November 2026)
     "card-00015-5-uniq-0120-00", "card-00028-5-uniq-0121-00", "card-04003-5-uniq-0122-00", "card-04013-5-uniq-0123-00",
+    # December 2026
+    "card-00030-5-uniq-0125-00", "card-00037-5-uniq-0124-00",
+    "card-04012-5-uniq-0129-00", "card-06003-5-uniq-0128-00", "card-00034-5-uniq-0127-00", "card-00012-5-uniq-0126-00",
 )
 CARD_IDS_SET = frozenset(CARD_IDS)

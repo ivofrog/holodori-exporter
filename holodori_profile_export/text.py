@@ -173,7 +173,8 @@ GUI_HSDR_DONE = "HoshiDori file saved to {dest}\n{owned}/{total} cards owned, {r
 UI_APP_NAME = "holodori exporter"
 UI_APP_TAGLINE = "Your hololive Dreams account, ready for holodori.best and HoshiDori."
 # Game and site versions this exporter was last checked against (shown in the sidebar footer).
-UI_LAST_UPDATED = "Last updated:\nv1.3.0 hololive Dreams\nv5.11.1 holodori.best\nv1.33.3 HoshiDori"
+UI_LAST_UPDATED = "Last updated:\nv1.3.1 hololive Dreams\nv5.12.0 holodori.best\nv2.0.0-beta.2 HoshiDori"
+UI_UPDATE_AVAILABLE = "new version available"
 UI_PRIVACY = "Runs entirely on this device. Your sign-in details stay here."
 UI_STEP_METHOD = "Sign-in method"
 UI_STEP_ACCOUNT = "Account"
@@ -225,13 +226,13 @@ UI_DONE_SUB = "Your files are ready."
 UI_DONE_HDB_HINT = "On holodori.best, go to My Game Data → Profiles and click Upload Profile, or Update Current Profile."
 UI_DONE_HSDR_HINT = "In HoshiDori, go to Inventory and click Import JSON, then pick this file."
 UI_ERROR_TITLE = "Something went wrong"
-UI_ERROR_SUB = "Nothing was saved. Check the message below and try again."
+UI_ERROR_SUB = "Check the message below before trying again."
 
 OPT_NO_HDBEST = "Don't write the .hdbest (use with --hoshidori to only make the HoshiDori file)."
 ERR_NOTHING_TO_EXPORT = "nothing to export: --no-hdbest needs --hoshidori."
 UI_LABEL_EXPORT_FOR = "Export for"
 UI_TGT_HDB = "holodori.best"
-UI_TGT_HDB_DESC = "Full profile: cards, holomem ranks and their holoboards, songs, memories (posters), Dream Rank, story progress, treasures and free chats.\nUpload under My Game Data → Profiles."
+UI_TGT_HDB_DESC = "Full profile: cards, holomem ranks and their holoboards, songs, memories (posters), Dream Rank, story progress and treasures.\nUpload under My Game Data → Profiles."
 UI_TGT_HSDR = "HoshiDori"
 UI_TGT_HSDR_DESC = "Two files: inventory (cards, holomem ranks, cubes and hexas, memory bonus) and holoboards. Import each with Import JSON."
 UI_ERR_PICK_ONE = "Turn on at least one app to export for."
@@ -252,7 +253,7 @@ HSDR_RESULT_BOARDS = "HoshiDori holoboards: {dest}  ({holomems} boards, {nodes} 
 HW_TITLE = "holoworks tracker"
 HW_APP_NAME = "holoworks tracker"
 HW_APP_TAGLINE = "See how many Green Cubes your holomems' Holoworks achievements still have to give."
-HW_LAST_UPDATED = "Last updated:\nv1.3.0 hololive Dreams"
+HW_LAST_UPDATED = "Last updated:\nv1.3.1 hololive Dreams"
 HW_NAV_SECTION = "TRACKER"
 HW_STEP_SHEET = "Spreadsheet"
 HW_S1_TITLE = "Track your Holoworks Green Cubes"
@@ -266,3 +267,50 @@ HW_DONE_SUB = "Your spreadsheet is ready."
 HW_DONE_SHEET_HINT = "{left:,} Green Cubes left to earn across {members} holomems. Open it in Excel, Google Sheets or Numbers."
 HW_DONE_MAXED = "{n} holomem(s) have every Holoworks tier done."
 HW_DONE_UNKNOWN = "{n} holomem(s) in your account are newer than this app, so they aren't in the spreadsheet. Update the app to include them."
+
+OPT_FREE_CHATS = "Visit all Free Chat areas and return for a .hdbest export. Keep the game closed."
+CHAT_WARNING = (
+    "Do not log in to hololive Dreams on any device until the export finishes. "
+    "The exporter can’t block another login. Logging in can interrupt the scan "
+    "and leave your character in another area."
+)
+CURRENT_AREA_WARNING = (
+    "This file includes Free Chats only from the area where you last logged in. "
+    "Updating your holodori.best profile with it will reset Free Chats in all other areas to incomplete."
+)
+UI_CURRENT_AREA_TITLE = "Free Chats from your last area only"
+UI_CURRENT_AREA_SUB = "The standard .hdbest export uses your last location in the Park."
+UI_CURRENT_AREA_NOTICES = (
+    ("What changes on holodori.best",
+     "The reset happens when you update a profile with this file. Your progress in the game stays the same."),
+    ("How to include other areas",
+     "Go back to the sign-in method screen and turn on “Export Free Chats in all areas”. "
+     "That scan visits the other areas and saves a separate .free-chats.hdbest file."),
+)
+UI_CURRENT_AREA_DONE = "Free Chats cover your last area only."
+UI_CHAT_STEP = "Disclaimer"
+UI_CHAT_TOGGLE = "Export Free Chats in all areas"
+UI_CHAT_TITLE = "Before you export Free Chats"
+UI_CHAT_SUB = "This scan signs in and temporarily moves your character around the Park."
+UI_CHAT_NOTICES = (
+    ("Account risk",
+     "This is an unofficial tool. Automated activity may put your account at risk of restrictions. "
+     "Only continue if you accept that risk."),
+    ("What changes in the game",
+     "The scan repeats the home login and visits each Free Chat area. This updates your login time "
+     "and can change which chats appear. It never marks chats as read."),
+    ("When the scan can run",
+     "Open the game once today, then close it. The exporter checks for quest conflicts and avoids "
+     "the last 10 minutes before reset. Requests run about five seconds apart."),
+    ("Returning to your starting area",
+     "The exporter tries to move you back and checks your location, even after an error. A lost connection "
+     "or forced quit can prevent this. If a scan is incomplete, check your location in the game before retrying. "
+     "Your previous profile stays intact."),
+)
+UI_CHAT_HIDE = "Don’t show this again"
+UI_CHAT_WORKING = "Checking Free Chats across the Park. This can take a minute or more."
+UI_CHAT_NO_LOGIN = (
+    "Do not log in to hololive Dreams on any device until the export finishes. "
+    "Logging in now could prevent your character from returning to the starting area."
+)
+UI_CHAT_DONE = "Free Chats included. Your starting area was verified."

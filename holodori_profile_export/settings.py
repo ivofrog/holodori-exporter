@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 _APP = "holodori-exporter"
@@ -32,6 +33,18 @@ def load() -> dict:
         return {}
 
 
+def atomic_write(dest: Path, data: bytes) -> None:
+    """Replace a complete file only after a successful write on the same filesystem."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = tempfile.NamedTemporaryFile(dir=dest.parent, delete=False)
+    try:
+        with tmp:
+            tmp.write(data)
+        Path(tmp.name).replace(dest)
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
+
+
 def save(**values) -> None:
     """Merge the given values into the saved settings (a value of None removes that key)."""
     try:
@@ -41,10 +54,6 @@ def save(**values) -> None:
                 data.pop(k, None)
             else:
                 data[k] = v
-        p = path()
-        p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        tmp.replace(p)
+        atomic_write(path(), json.dumps(data, indent=2).encode())
     except Exception:
         pass

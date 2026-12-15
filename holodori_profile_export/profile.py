@@ -4,7 +4,10 @@ import gzip
 import json
 from pathlib import Path
 
-from . import proto, schema
+from . import free_chats, proto, schema
+from .settings import atomic_write
+
+CHAT_KEY = "userParkTalkFreePickResultDetailList"
 
 _FIELDS: dict[str, list[tuple[str, type]]] = {
     "User": [("public_user_id", str)],
@@ -26,10 +29,6 @@ _FIELDS: dict[str, list[tuple[str, type]]] = {
     "UserPoster": [("poster_id", str)],
     "UserParkQuest": [("park_quest_id", str), ("clear_time", int)],
     "UserParkTreasure": [("park_treasure_ids", list)],
-    "UserParkTalkFreePickResultDetail": [
-        ("park_talk_free_id", str),
-        ("already_read_character_ids", list),
-    ],
 }
 
 _USER_DATA: dict[str, tuple[str, bool]] = {
@@ -42,10 +41,6 @@ _USER_DATA: dict[str, tuple[str, bool]] = {
     "user_poster_list": ("UserPoster", True),
     "user_park_quest_list": ("UserParkQuest", True),
     "user_park_treasure": ("UserParkTreasure", False),
-    "user_park_talk_free_pick_result_detail_list": (
-        "UserParkTalkFreePickResultDetail",
-        True,
-    ),
 }
 
 
@@ -71,7 +66,7 @@ def _message(raw: dict[int, list], message: str) -> dict:
     return out
 
 
-def build(ud: dict[int, list]) -> dict:
+def build(ud: dict[int, list], *, chats: list | None = None, include_chats: bool = True) -> dict:
     game: dict = {}
     for field, (message, repeated) in _USER_DATA.items():
         num = schema.field("UserData", field)
@@ -85,9 +80,8 @@ def build(ud: dict[int, list]) -> dict:
                 proto.decode(raw) if isinstance(raw, (bytes, bytearray)) else {},
                 message,
             )
-    # the detail list is the whole current rotation; only talks someone has read are progress
-    detail = _camel("user_park_talk_free_pick_result_detail_list")
-    game[detail] = [d for d in game[detail] if d["alreadyReadCharacterIds"]]
+    if include_chats:
+        game[CHAT_KEY] = free_chats.current_area_rows(ud) if chats is None else chats
 
     payload: dict = {"kind": "profile"}
     if game["userProfile"]["name"]:
@@ -107,14 +101,41 @@ def summary(obj: dict) -> dict:
     }
 
 
-def write(obj: dict, out_dir: str | Path = ".") -> Path:
-    out_dir = Path(out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
+def _destination(out_dir: str | Path, uid: str, *, full_scan: bool = False) -> Path:
+    if not uid or uid in (".", "..") or "/" in uid or chr(92) in uid:
+        raise ValueError("Invalid public user ID")
+    suffix = ".free-chats.hdbest" if full_scan else ".hdbest"
+    return Path(out_dir) / f"{uid}{suffix}"
+
+
+def _read_chats(dest: Path, uid: str) -> list:
+    try:
+        old = json.loads(gzip.decompress(dest.read_bytes()))["payload"]["userData"]
+        if old["user"]["publicUserId"] != uid:
+            raise ValueError("Player ID does not match")
+        if CHAT_KEY in old and not isinstance(old[CHAT_KEY], list):
+            raise ValueError("Invalid Free Chat data")
+        return old.get(CHAT_KEY, [])
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError, KeyError, TypeError, EOFError) as exc:
+        raise ValueError(f"Cannot verify the existing profile at {dest}. Use another folder.") from exc
+
+
+def previous_chats(out_dir: str | Path, uid: str) -> list:
+    # Only the full scan combines marks from the two files and local history.
+    return (_read_chats(_destination(out_dir, uid), uid)
+            + _read_chats(_destination(out_dir, uid, full_scan=True), uid))
+
+
+def write(obj: dict, out_dir: str | Path = ".", *, region: str = "us", full_scan: bool = False) -> Path:
     name = summary(obj)["publicUserId"].strip() or "profile"
-    dest = out_dir / f"{name}.hdbest"
-    dest.write_bytes(
-        gzip.compress(
-            json.dumps(obj, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-        )
-    )
+    dest = _destination(out_dir, name, full_scan=full_scan)
+    if not full_scan:
+        legacy = _read_chats(dest, name)
+        if legacy:
+            free_chats.preserve_legacy(region, name, legacy)
+    atomic_write(dest, gzip.compress(
+        json.dumps(obj, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    ))
     return dest

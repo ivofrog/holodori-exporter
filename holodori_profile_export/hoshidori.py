@@ -208,6 +208,7 @@ def memory_bonus_pct(count: int) -> float:
     last_n, last_value = gamedata.MEMORY_EFFECTS[-1]
     if count > last_n:  # past the end of the known table: assume +0.1% per extra memory
         permil = last_value + (count - last_n)
+    permil = min(permil, gamedata.MEMORY_BONUS_CAP_PERMIL)  # holodori.best caps the bonus at 20% (170 memories)
     return permil / 10
 
 
@@ -453,6 +454,9 @@ def export_from(
         for key in PASSTHROUGH_SETTINGS:
             if isinstance(raw, dict) and isinstance(raw.get(key), (int, float)) and not isinstance(raw.get(key), bool):
                 out[key] = raw[key]
+    # HoshiDori 2.0 only accepts the upgrade bonus in a version 6 file (version 5 files reject it).
+    if "growthBoostPercentage" in out:
+        out["version"] = 6
     dest = write(out, out_dir, uid)
     report["dest"] = str(dest)
     report["ranks"] = len(ranks)

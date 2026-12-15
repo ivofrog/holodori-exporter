@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import re
+import time
+from collections.abc import Callable
 
 import holodori_asset_tools
 from curl_cffi import requests
@@ -77,6 +79,10 @@ class GameClient:
         self.lang = _REGION_LANG[region]
         self.session = requests.Session(impersonate="chrome", timeout=30)
         self.master_version: str | None = None
+        self.master_hashes: dict[str, str] = {}
+        self.request_gap = 0.0
+        self._last_request: float | None = None
+        self.before_request: Callable[[str], None] | None = None
         # kept from the last login / download so extra exports (hoshidori.py) can reuse them
         self.token: str | None = None
         self.user_data: dict[int, list] | None = None
@@ -108,12 +114,19 @@ class GameClient:
         self, method: str, body: bytes = b"", token: str | None = None
     ) -> dict[int, list]:
         data = api.frame(api.encrypt(body) if body else b"")
-        r = self.session.post(
-            f"{self.base_url}/{method}", headers=self._headers(token), data=data
-        )
+        headers = self._headers(token)
+        if self.request_gap and self._last_request is not None:
+            wait = self._last_request + self.request_gap - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+        if self.before_request:
+            self.before_request(method)
+        self._last_request = time.monotonic()
+        r = self.session.post(f"{self.base_url}/{method}", headers=headers, data=data)
         gs = r.headers.get("grpc-status")
         ct = r.headers.get("content-type", "")
-        if ct.startswith("application/grpc+proto-enc") and gs in (None, "0"):
+        if (r.status_code == 200 and ct.startswith("application/grpc+proto-enc")
+                and gs in (None, "0") and r.headers.get("x-app-error-code") in (None, "0")):
             if len(r.content) < 5:
                 return {}
             return proto.decode(api.decode_response(r.content))
@@ -137,6 +150,8 @@ class GameClient:
         self.token = proto.get_str(
             self.call(AUTH_LOGIN, proto.string_field(1, credential)), 1
         )
+        if not self.token:
+            raise GameError("The game did not return a sign-in token.")
         return self.token
 
     def _linked_user_info(self, resp: dict[int, list]) -> dict:
@@ -187,6 +202,9 @@ class GameClient:
         # exempt, so fetch the current version from it once (no auth, empty request) and reuse it.
         if self.master_version is None:
             resp = self.call(MASTER_GET)
+            for raw in proto.get_list(resp, 2):
+                table = proto.decode(raw)
+                self.master_hashes[proto.get_str(table, 1)] = proto.get_str(table, 2)
             self.master_version = proto.get_str(
                 resp, schema.field("MasterGetResponse", "version")
             )

@@ -6,6 +6,8 @@ from __future__ import annotations
 def _uvarint(buf: bytes | bytearray, i: int) -> tuple[int, int]:
     shift = result = 0
     while True:
+        if i >= len(buf) or shift >= 64 or (shift == 63 and buf[i] > 1):
+            raise ValueError("Malformed protobuf integer")
         x = buf[i]
         i += 1
         result |= (x & 0x7F) << shift
@@ -47,6 +49,8 @@ def decode(buf: bytes | bytearray) -> dict[int, list]:
     while i < n:
         tag, i = _uvarint(buf, i)
         field, wt = tag >> 3, tag & 7
+        if not 1 <= field < 1 << 29:
+            raise ValueError("Invalid protobuf field")
         if wt == 2:
             ln, i = _uvarint(buf, i)
             v = buf[i : i + ln]
@@ -58,7 +62,9 @@ def decode(buf: bytes | bytearray) -> dict[int, list]:
         elif wt == 5:
             v, i = buf[i : i + 4], i + 4
         else:
-            break
+            raise ValueError("Unsupported protobuf wire type")
+        if i > n:
+            raise ValueError("Truncated protobuf field")
         out.setdefault(field, []).append(v)
     return out
 
