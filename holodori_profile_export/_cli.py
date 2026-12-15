@@ -142,16 +142,19 @@ def result_table(counts: dict, region: str) -> Table:
     return table
 
 
-def show_result(ui: Ui, obj: dict, dest: str, source: str, region: str) -> None:
+def show_result(ui: Ui, obj: dict, dest: str, source: str, region: str, full_scan: bool) -> None:
     counts = profile.summary(obj)
     ui.print(result_table(counts, region))
     ui.print(f"[green]done[/] {escape(text.RESULT_DONE.format(dest=dest))}")
     ui.status(text.TRANSFER_NOTE if source == "transfer" else text.SIGNOUT_NOTE)
     ui.status(text.UPLOAD_HINT)
+    chats = obj["payload"]["userData"].get(profile.CHAT_KEY)
     ui.emit(
         {
             "dest": str(dest),
             "source": source,
+            "freeChatsIncluded": chats is not None,
+            "freeChatScope": "all-areas" if full_scan else "current-area",
             "region": region,
             **counts,
         }
@@ -254,6 +257,9 @@ def main(
     credential: Annotated[
         Optional[str], typer.Option("--credential", help=text.OPT_CREDENTIAL)
     ] = None,
+    free_chats: Annotated[
+        bool, typer.Option("--free-chats", help=text.OPT_FREE_CHATS)
+    ] = False,
     no_hdbest: Annotated[
         bool, typer.Option("--no-hdbest", help=text.OPT_NO_HDBEST)
     ] = False,
@@ -279,6 +285,8 @@ def main(
     ui = Ui(json=json_, quiet=quiet, yes=yes)
 
     def body() -> None:
+        if free_chats and (no_hdbest or source is Source.mitm):
+            fail("--free-chats requires a signed-in .hdbest export.", Code.USAGE)
         if no_hdbest and not hoshidori_:
             fail(text.ERR_NOTHING_TO_EXPORT, Code.USAGE)
         if source is Source.mitm:
@@ -288,17 +296,23 @@ def main(
         reg = region or ui.choose(text.ASK_REGION, ["us", "as", "jp"], "--region")
         if source is not Source.transfer and not ui.confirm(text.CONFIRM_SIGNOUT, True):
             fail(text.ERR_ABORTED, Code.ABORTED)
+        if free_chats:
+            ui.err.print(escape(text.CHAT_WARNING))
+            if not ui.confirm("Continue with the Free Chat scan?", False):
+                fail(text.ERR_ABORTED, Code.ABORTED)
+        elif not no_hdbest:
+            ui.err.print(escape(text.CURRENT_AREA_WARNING))
         with GameClient(reg) as client:
             if source is Source.steam:
                 obj, dest = steam_source.run(
-                    client, out, echo=ui.status, hdbest=not no_hdbest, data_dir=steam_folder
+                    client, out, echo=ui.status, hdbest=not no_hdbest, scan_chats=free_chats, data_dir=steam_folder
                 )
             elif source is Source.credential:
                 cred = credential or ui.ask(
                     text.ASK_CREDENTIAL, "--credential", password=True
                 )
                 obj, dest = credential_source.run(
-                    client, cred, out, echo=ui.status, hdbest=not no_hdbest
+                    client, cred, out, echo=ui.status, hdbest=not no_hdbest, scan_chats=free_chats
                 )
             else:
                 if migration_id is None:
@@ -325,7 +339,7 @@ def main(
                 if not ui.confirm(text.CONFIRM_TRANSFER, True):
                     fail(text.ERR_ABORTED, Code.ABORTED)
                 obj, dest = transfer_source.run(
-                    client, mig, pwd, out, echo=ui.status, hdbest=not no_hdbest
+                    client, mig, pwd, out, echo=ui.status, hdbest=not no_hdbest, scan_chats=free_chats
                 )
 
             hsdr = None
@@ -333,7 +347,7 @@ def main(
                 _, hsdr = hoshidori.export(client, out, hoshidori_base, echo=ui.status)
 
         if dest is not None:
-            show_result(ui, obj, str(dest), source.value, reg)
+            show_result(ui, obj, str(dest), source.value, reg, free_chats)
         else:
             ui.status(text.TRANSFER_NOTE if source.value == "transfer" else text.SIGNOUT_NOTE)
         if hsdr:

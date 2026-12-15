@@ -5,6 +5,7 @@ import queue
 import subprocess
 import sys
 import threading
+import webbrowser
 from importlib.resources import files
 from pathlib import Path
 
@@ -12,7 +13,7 @@ import customtkinter as ctk
 import tkinter as tk
 from tkinter import filedialog
 
-from . import __version__, holoworks, hoshidori, settings, text
+from . import __version__, holoworks, hoshidori, settings, text, updater
 from .client import GameClient
 from .sources import credential, steam, transfer
 
@@ -212,11 +213,42 @@ def _open_folder(path: str) -> None:
         pass
 
 
+class _DisclaimerCheckBox(ctk.CTkCheckBox):
+    """Preview the check on hover without changing the saved preference."""
+
+    _hovered = False
+
+    def _on_enter(self, event=None):
+        self._hovered = True
+        self._draw_tick()
+
+    def _on_leave(self, event=None):
+        self._hovered = False
+        self._draw_tick()
+
+    def _draw(self, no_color_updates=False):
+        super()._draw(no_color_updates)
+        self._canvas.delete("checkmark")
+        self._draw_tick()
+
+    def _draw_tick(self):
+        self._canvas.delete("disclaimer_tick")
+        if not self.get() and not self._hovered:
+            return
+        size = self._apply_widget_scaling(self._checkbox_width)
+        self._canvas.create_line(
+            size * .24, size * .51, size * .42, size * .69, size * .76, size * .32,
+            width=size * .12, capstyle="round", joinstyle="round",
+            fill="#000000" if self.get() else "#ffffff", tags="disclaimer_tick",
+        )
+
+
 class App(ctk.CTk):
     def __init__(self) -> None:
         self.mode = "exporter"  # always opens as the exporter; the sidebar picture switches modes
         _apply_theme(self.mode)
         self._busy = False
+        self._update_info: dict | None = None  # a newer release, once found
         _set_macos_app_name(text.GUI_TITLE)  # must happen before the Tk window exists
         super().__init__(fg_color=C.BG)
         try:
@@ -249,6 +281,14 @@ class App(ctk.CTk):
         if not isinstance(want_hdb, bool) or not isinstance(want_hsdr, bool) or not (want_hdb or want_hsdr):
             want_hdb, want_hsdr = True, False  # never start with nothing to export
         self.hdb = ctk.BooleanVar(value=want_hdb)
+        self.free_chats = ctk.BooleanVar(value=False)
+        self._hidden_warnings = {
+            key for key in ("hide_free_chat_warning", "hide_current_area_warning") if saved.get(key) is True
+        }
+        self._scanning = False
+        self.protocol("WM_DELETE_WINDOW", self._close)
+        if sys.platform == "darwin":
+            self.createcommand("tk::mac::Quit", self._close)
         self.hsdr = ctk.BooleanVar(value=want_hsdr)
         for var in (self.hdb, self.hsdr):  # remember the Export for switches for next time
             var.trace_add("write", lambda *_: settings.save(
@@ -272,6 +312,7 @@ class App(ctk.CTk):
         self._step_source()
         self._fit_job = None
         self.after(50, self._first_show)
+        self.after(1500, self._start_update_check)
         self.bind("<Configure>", self._on_resize, add="+")
 
     # ------------------------------------------------------------ modes
@@ -284,9 +325,71 @@ class App(ctk.CTk):
                 return alt
         return getattr(text, name)
 
+    # ------------------------------------------------------------ updates
+
+    def _start_update_check(self) -> None:
+        """Looks for a newer release in the background and shows 'new version available' if there is one."""
+        done = threading.Event()
+        found: list[dict] = []
+
+        def work() -> None:
+            try:
+                info = updater.fetch_latest()
+                if info and updater.is_newer(info["version"], __version__):
+                    found.append(info)
+            finally:
+                done.set()
+
+        threading.Thread(target=work, daemon=True).start()
+        self._wait_for_update(done, found)
+
+    def _wait_for_update(self, done: threading.Event, found: list) -> None:
+        if not done.is_set():
+            self.after(300, self._wait_for_update, done, found)
+            return
+        if found and self._update_info is None:
+            self._update_info = found[0]
+            self._refresh_update_label()
+
+    def _refresh_update_label(self) -> None:
+        lbl = getattr(self, "_update_label", None)
+        if lbl is None:
+            return
+        text_ = self._t("UI_UPDATE_AVAILABLE") if self._update_info is not None else ""
+        try:
+            lbl.configure(text=text_, text_color=self._update_color())
+        except tk.TclError:
+            pass  # the window is closing
+
+    def _update_color(self) -> str:
+        """The same color as the app title in each mode."""
+        return C.OK
+
+    def _on_update_click(self) -> None:
+        """Opens the latest release page in the browser, where the new version can be downloaded."""
+        if self._update_info is None:
+            return
+        webbrowser.open(self._update_info["url"])
+
+    @property
+    def _warning_key(self) -> str:
+        return "hide_free_chat_warning" if self.free_chats.get() else "hide_current_area_warning"
+
+    @property
+    def _show_chat_step(self) -> bool:
+        return self.mode == "exporter" and self.hdb.get() and self._warning_key not in self._hidden_warnings
+
     @property
     def _steps(self) -> list[str]:
+        if self._show_chat_step:
+            return [text.UI_STEP_METHOD, text.UI_STEP_ACCOUNT, text.UI_CHAT_STEP, text.UI_STEP_EXPORT]
         return _STEPS[self.mode]
+
+    def _close(self) -> None:
+        if self._busy and self._scanning:
+            self._status.configure(text="Please wait for the Free Chat scan to finish before closing.")
+        else:
+            self.destroy()
 
     def _switch_mode(self, _e=None) -> None:
         """Clicking the sidebar picture switches between the exporter and the holoworks tracker."""
@@ -409,7 +512,10 @@ class App(ctk.CTk):
             fill="x", padx=18, pady=(0, 6)
         )
         self._step_rows: list[tuple[ctk.CTkFrame, ctk.CTkLabel, ctk.CTkLabel]] = []
-        for i, name in enumerate(self._steps):
+        steps = _STEPS[self.mode]
+        if self.mode == "exporter":
+            steps = [*steps, text.UI_STEP_EXPORT]
+        for i, name in enumerate(steps):
             row = ctk.CTkFrame(sb, fg_color="transparent", corner_radius=12, height=40)
             row.pack(fill="x", padx=10, pady=2)
             # Fixed 34px wide, wider than any number or the check mark needs, so the pill is the same
@@ -431,9 +537,22 @@ class App(ctk.CTk):
             foot, text=text.UI_PRIVACY, font=F(11), text_color=C.FAINT,
             justify="left", anchor="w", wraplength=186,
         ).pack(fill="x")
-        ctk.CTkLabel(foot, text=f"v{__version__}", font=M(10, "normal"), text_color=C.FAINT, anchor="w").pack(
-            fill="x", pady=(8, 0)
+        ver_row = ctk.CTkFrame(foot, fg_color="transparent")
+        ver_row.pack(fill="x", pady=(8, 0))
+        ctk.CTkLabel(ver_row, text=f"v{__version__}", font=M(10, "normal"), text_color=C.FAINT, anchor="w").pack(
+            side="left"
         )
+        self._update_label = ctk.CTkLabel(ver_row, text="", font=F(10, "bold"), text_color=self._update_color(), anchor="w")
+        self._update_label.pack(side="left", padx=(8, 0))
+        self._update_label.bind("<Button-1>", lambda _e: self._on_update_click())
+        hand = "pointinghand" if sys.platform == "darwin" else "hand2"  # the pointer cursor on each OS
+        for w in (self._update_label, getattr(self._update_label, "_label", None), getattr(self._update_label, "_canvas", None)):
+            if w is not None:
+                try:
+                    w.configure(cursor=hand)
+                except Exception:
+                    pass
+        self._refresh_update_label()
         ctk.CTkLabel(
             foot, text=self._t("UI_LAST_UPDATED"), font=F(10), text_color=C.FAINT, justify="left", anchor="w",
         ).pack(fill="x", pady=(2, 0))
@@ -441,6 +560,12 @@ class App(ctk.CTk):
     def _set_step(self, active: int, done_upto: int | None = None) -> None:
         done_upto = active if done_upto is None else done_upto
         for i, (row, badge, lbl) in enumerate(self._step_rows):
+            if i >= len(self._steps):
+                row.pack_forget()
+                continue
+            if not row.winfo_manager():
+                row.pack(fill="x", padx=10, pady=2)
+            lbl.configure(text=self._steps[i])
             if i < done_upto:
                 row.configure(fg_color="transparent")
                 badge.configure(text="\u2713", fg_color=C.OK_SOFT, text_color=C.OK)
@@ -554,9 +679,8 @@ class App(ctk.CTk):
         head.pack(fill="x")
         steps = self._steps
         eyebrow = text.UI_EYEBROW.format(n=min(step + 1, len(steps)), total=len(steps), name=steps[min(step, len(steps) - 1)])
-        ctk.CTkLabel(head, text=eyebrow.upper(), font=M(11), text_color=C.ACCENT, anchor="w").pack(
-            fill="x", padx=22, pady=(14, 0)
-        )
+        self._eyebrow = ctk.CTkLabel(head, text=eyebrow.upper(), font=M(11), text_color=C.ACCENT, anchor="w")
+        self._eyebrow.pack(fill="x", padx=22, pady=(14, 0))
         ctk.CTkLabel(head, text=title, font=F(26, "bold"), text_color=C.TEXT, anchor="w").pack(fill="x", padx=22)
         sub_lbl = ctk.CTkLabel(
             head, text=sub or " ", font=F(13), text_color=C.MUTED, anchor="w", justify="left", wraplength=600,
@@ -732,7 +856,7 @@ class App(ctk.CTk):
                     cv.itemconfigure(item, **{kind: C.ACCENT})
             card._title.configure(text_color=C.ACCENT if on else C.TEXT)  # type: ignore[attr-defined]
 
-    def _make_toggle(self, parent, var, color: str, bg: str = C.SOFT):
+    def _make_toggle(self, parent, var, color: str, bg: str = C.SOFT, *, requires=None):
         """On/off toggle in the target's color: a pill with a white circle inside it.
 
         macOS: drawn on a plain Tk canvas, which macOS renders smoothly and Retina-sharp with exact
@@ -742,12 +866,16 @@ class App(ctk.CTk):
         d = h - 2 * pad
 
         def flip(_e=None):
+            if requires is not None and not requires.get():
+                return
             var.set(not bool(var.get()))
             self._paint_targets()
 
-        if sys.platform == "darwin":
-            import tkinter as tk
+        def follow(widget, repaint):
+            trace = var.trace_add("write", repaint)
+            tk.Misc.bind(widget, "<Destroy>", lambda _: var.trace_remove("write", trace), "+")
 
+        if sys.platform == "darwin":
             cv = tk.Canvas(parent, width=w, height=h, bg=bg, highlightthickness=0, bd=0, cursor="hand2")
             # one thick line with round caps = the whole pill in a single shape (no seams between parts)
             track = [cv.create_line(h / 2, h / 2, w - h / 2, h / 2, width=h, capstyle="round")]
@@ -760,7 +888,7 @@ class App(ctk.CTk):
                 x = (w - pad - d) if on else pad
                 cv.coords(knob, x, pad, x + d, pad + d)
 
-            var.trace_add("write", repaint)  # also follows changes made elsewhere
+            follow(cv, repaint)
             cv.bind("<Button-1>", flip)
             repaint()
             return cv
@@ -774,7 +902,7 @@ class App(ctk.CTk):
             pill.configure(fg_color=color if on else C.BORDER_HI)
             knob.place(x=(w - pad - d) if on else pad, y=pad)
 
-        var.trace_add("write", repaint)  # also follows changes made elsewhere
+        follow(pill, repaint)
         for wdg in (pill, knob):
             wdg.bind("<Button-1>", flip)
         repaint()
@@ -809,8 +937,15 @@ class App(ctk.CTk):
         hs = self._target_tile(grid, self.hsdr, text.UI_TGT_HSDR, text.UI_TGT_HSDR_DESC, ".json", C.OK)
         hs.grid(row=0, column=1, sticky="nsew", padx=(5, 0))
 
+        chat_row = ctk.CTkFrame(hdb, height=30, fg_color="transparent")
+        chat_row.pack(side="bottom", fill="x", padx=14, pady=(0, 12))
+        self._chat_label = ctk.CTkLabel(chat_row, text=text.UI_CHAT_TOGGLE, height=30,
+                                        font=F(12, "bold"), text_color=C.TEXT, anchor="w")
+        self._chat_label.pack(side="left")
+        self._make_toggle(chat_row, self.free_chats, C.ACCENT, requires=self.hdb).pack(side="right")
+
         base_row = ctk.CTkFrame(hs, fg_color="transparent")
-        base_row.pack(fill="x", padx=14, pady=(0, 12))
+        base_row.pack(side="bottom", fill="x", padx=14, pady=(0, 12))
         self._base_btn = ctk.CTkButton(
             base_row, text=text.UI_HSDR_BASE_BTN, command=self._pick_base, width=190, height=30, corner_radius=10,
             font=F(12), fg_color=C.CONTROL, hover_color=C.ACCENT_SOFT, text_color=C.TEXT,
@@ -828,6 +963,11 @@ class App(ctk.CTk):
 
     def _paint_targets(self) -> None:
         self._paint_base(None)
+        if not self.hdb.get():
+            self.free_chats.set(False)
+        self._chat_label.configure(text_color=C.TEXT if self.hdb.get() else C.FAINT)
+        self._set_step(0)
+        self._eyebrow.configure(text=text.UI_EYEBROW.format(n=1, total=len(self._steps), name=self._steps[0]).upper())
         if self.hdb.get() or self.hsdr.get():
             self._target_err.configure(text="")
 
@@ -894,7 +1034,14 @@ class App(ctk.CTk):
             self._show_toggle(body, self._pwd)
             self._err = ctk.CTkLabel(body, text="", font=F(12), text_color=C.ERR, anchor="w")
             self._err.pack(fill="x", pady=(8, 0))
-        self._primary(footer, self._t("UI_BTN_START"), self._run, width=170).pack(side="right")
+        if self._show_chat_step:
+            label = text.UI_BTN_CONTINUE + "  →"
+        elif self.mode == "exporter" and self.free_chats.get() and self.hdb.get():
+            label = "Start Free Chat export"
+            self._notice(body, text.CHAT_WARNING, "warn").pack(fill="x", pady=(12, 0))
+        else:
+            label = self._t("UI_BTN_START")
+        self._primary(footer, label, self._run, width=185).pack(side="right")
         self._ghost(footer, "←  " + text.GUI_BTN_BACK, self._step_source).pack(side="left")
 
     def _show_toggle(self, parent, entry) -> None:
@@ -943,11 +1090,12 @@ class App(ctk.CTk):
     def _summary(self, parent) -> None:
         box = ctk.CTkFrame(parent, corner_radius=12, border_width=1, fg_color=C.SOFT, border_color=C.LINE)
         box.pack(fill="x", pady=(16, 0))
+        profile_suffix = ".free-chats.hdbest" if self.free_chats.get() else ".hdbest"
         rows = [
             (text.UI_SUM_REGION, self.region.upper()),
             (text.UI_SUM_SAVETO, self.out_dir),
             (text.UI_SUM_FILES, ".holoworks.xlsx" if self.mode == "holoworks" else "  +  ".join(
-                n for n, on in ((".hdbest", self.hdb.get()), (".hoshidori.json", self.hsdr.get())) if on
+                n for n, on in ((profile_suffix, self.hdb.get()), (".hoshidori.json", self.hsdr.get())) if on
             )),
         ]
         for i, (k, v) in enumerate(rows):
@@ -976,8 +1124,62 @@ class App(ctk.CTk):
                 self._err.configure(text=text.UI_CRED_EMPTY)
                 return
 
-        self._busy = True  # no switching modes while signed in
-        body, footer = self._screen(2, self._t("UI_WORKING_TITLE"), text.UI_WORKING_SUB, scroll=False)
+        if self._show_chat_step:
+            self._chat_warning(mig, pwd, cred)
+        else:
+            self._start_export(mig, pwd, cred)
+
+    def _chat_warning(self, mig: str, pwd: str, cred: str) -> None:
+        key = self._warning_key
+        if self.free_chats.get():
+            heading, sub = text.UI_CHAT_TITLE, text.UI_CHAT_SUB
+            warning, notices = text.CHAT_WARNING, text.UI_CHAT_NOTICES
+        else:
+            heading, sub = text.UI_CURRENT_AREA_TITLE, text.UI_CURRENT_AREA_SUB
+            warning, notices = text.CURRENT_AREA_WARNING, text.UI_CURRENT_AREA_NOTICES
+        body, footer = self._screen(2, heading, sub, scroll=True)
+        self._notice(body, warning, "warn").pack(fill="x", padx=8, pady=(4, 12))
+        for title, copy in notices:
+            ctk.CTkLabel(body, text=title, font=F(15, "bold"), text_color=C.TEXT, anchor="w").pack(
+                fill="x", padx=12, pady=(4, 0))
+            description = ctk.CTkLabel(body, text=copy, font=F(13), text_color=C.MUTED,
+                                       anchor="w", justify="left", wraplength=660)
+            description.pack(fill="x", padx=12, pady=(0, 10))
+            self._autowrap(description, 30)
+
+        hide = ctk.BooleanVar(value=False)
+
+        def proceed():
+            if hide.get():
+                self._hidden_warnings.add(key)
+                settings.save(**{key: True})
+            self._start_export(mig, pwd, cred)
+
+        def back():
+            self._step_details()
+            if self.source == "credential":
+                self._cred.insert(0, cred)
+            elif self.source == "transfer":
+                self._mig.insert(0, mig)
+                self._pwd.insert(0, pwd)
+
+        self._ghost(footer, "←  " + text.GUI_BTN_BACK, back).pack(side="left")
+        self._primary(footer, text.UI_BTN_CONTINUE + "  →", proceed).pack(side="right")
+        _DisclaimerCheckBox(
+            footer, text=text.UI_CHAT_HIDE, variable=hide, font=F(13), text_color=C.MUTED,
+            checkbox_width=18, checkbox_height=18, corner_radius=5, border_width=1,
+            fg_color=C.ACCENT, border_color=C.MUTED,
+        ).pack(side="right", padx=18)
+
+    def _start_export(self, mig: str, pwd: str, cred: str) -> None:
+        self._busy = True
+        self._export_hdb = bool(self.hdb.get())
+        self._export_hsdr = bool(self.hsdr.get())
+        self._scanning = self.mode == "exporter" and self._export_hdb and bool(self.free_chats.get())
+        sub = text.UI_CHAT_WORKING if self._scanning else text.UI_WORKING_SUB
+        body, footer = self._screen(len(self._steps) - 1, self._t("UI_WORKING_TITLE"), sub, scroll=False)
+        if self._scanning:
+            self._notice(body, text.UI_CHAT_NO_LOGIN, "warn").pack(fill="x", pady=(0, 16))
         self._bar = ctk.CTkProgressBar(
             body, mode="indeterminate", height=6, corner_radius=3, fg_color=C.CONTROL, progress_color=C.ACCENT
         )
@@ -992,7 +1194,7 @@ class App(ctk.CTk):
         self._log.pack(fill="both", expand=True)
         self._log.configure(state="disabled")
 
-        threading.Thread(target=self._worker, args=(mig, pwd, cred), daemon=True).start()
+        threading.Thread(target=self._worker, args=(mig, pwd, cred), daemon=not self._scanning).start()
         self.after(100, self._poll)
 
     def _worker(self, mig: str, pwd: str, cred: str) -> None:
@@ -1012,14 +1214,15 @@ class App(ctk.CTk):
                     return
                 if self.source == "steam":
                     _, dest = steam.run(
-                        client, self.out_dir, echo=echo, hdbest=bool(self.hdb.get()), data_dir=self.steam_dir or None
+                        client, self.out_dir, echo=echo, hdbest=self._export_hdb, scan_chats=self._scanning,
+                        data_dir=self.steam_dir or None
                     )
                 elif self.source == "credential":
-                    _, dest = credential.run(client, cred, self.out_dir, echo=echo, hdbest=bool(self.hdb.get()))
+                    _, dest = credential.run(client, cred, self.out_dir, echo=echo, hdbest=self._export_hdb, scan_chats=self._scanning)
                 else:
-                    _, dest = transfer.run(client, mig, pwd, self.out_dir, echo=echo, hdbest=bool(self.hdb.get()))
+                    _, dest = transfer.run(client, mig, pwd, self.out_dir, echo=echo, hdbest=self._export_hdb, scan_chats=self._scanning)
                 hsdr = None
-                if self.hsdr.get():
+                if self._export_hsdr:
                     _, hsdr = hoshidori.export(client, self.out_dir, self.hsdr_base or None, echo=echo)
             self.q.put(("done", {"dest": str(dest) if dest else None, "transfer": self.source == "transfer", "hsdr": hsdr}))
         except Exception as e:  # noqa: BLE001
@@ -1068,7 +1271,7 @@ class App(ctk.CTk):
         self._autowrap(hint_lbl, 8)
 
     def _show_done(self, info: dict) -> None:
-        body, footer = self._screen(2, text.UI_DONE_TITLE, self._t("UI_DONE_SUB"), done_upto=3)
+        body, footer = self._screen(len(self._steps) - 1, text.UI_DONE_TITLE, self._t("UI_DONE_SUB"), done_upto=len(self._steps))
         scroll = body
 
         hw = info.get("holoworks")
@@ -1096,7 +1299,8 @@ class App(ctk.CTk):
         if info.get("dest"):
             dest = Path(info["dest"])
             folder = str(dest.parent)
-            self._file_card(scroll, ".hdbest", C.ACCENT, dest.name, folder, text.UI_DONE_HDB_HINT)
+            note = text.UI_CHAT_DONE if self._scanning else text.UI_CURRENT_AREA_DONE
+            self._file_card(scroll, ".hdbest", C.ACCENT, dest.name, folder, note + " " + text.UI_DONE_HDB_HINT)
         if hsdr:
             hp = Path(hsdr["dest"])
             folder = str(hp.parent) if not info.get("dest") else folder
@@ -1131,7 +1335,7 @@ class App(ctk.CTk):
         self._ghost(footer, text.UI_BTN_AGAIN, self._step_source, width=130).pack(side="left")
 
     def _show_error(self, msg: str) -> None:
-        body, footer = self._screen(2, text.UI_ERROR_TITLE, text.UI_ERROR_SUB, done_upto=2)
+        body, footer = self._screen(len(self._steps) - 1, text.UI_ERROR_TITLE, text.UI_ERROR_SUB)
         self._notice(body, msg, "err").pack(fill="x")
         self._primary(footer, "←  " + text.UI_BTN_START_OVER, self._step_source, width=170).pack(side="right")
 
