@@ -2,9 +2,9 @@
 
 Export your **hololive Dreams** account for [holodori.best](https://holodori.best), **HoshiDori**, or both. The app saves the files on your computer so you can review them before importing them.
 
-[Download the latest release](https://github.com/ivofrog/holodori-exporter/releases/latest) · [Free Chats](#free-chats-for-holodoribest) · [What’s new in 1.3.1](#131) · [Credits](#credits)
+[Download the latest release](https://github.com/ivofrog/holodori-exporter/releases/latest) · [Free Chats](#free-chats-for-holodoribest) · [What’s new in 1.4.0](#140) · [Credits](#credits)
 
-> **Exporter v1.3.1** · hololive Dreams v1.3.1 · holodori.best v5.12.0 · HoshiDori v2.0.0-beta.2
+> **Exporter v1.4.0** · hololive Dreams v1.3.1 · holodori.best v5.12.0 · HoshiDori v2.0.0-beta.2
 
 ## Usage (Release)
 
@@ -261,7 +261,7 @@ Basic knowledge on how to intercept network requests (or use a proxy) is require
 
 ## Changelog
 
-### 1.3.1
+### 1.4.0
 
 - Added [all-area Free Chat exports](#free-chats-for-holodoribest) for holodori.best. Turn on **Export Free Chats in all areas** or use `--free-chats` to save a separate `<user id>.free-chats.hdbest` profile.
 - Added separate disclaimers for standard and all-area exports. The progress log now shows the setup checks, each area visit and the return to your starting area.
