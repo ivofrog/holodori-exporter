@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import time
@@ -153,16 +154,68 @@ def preserve_legacy(region: str, uid: str, details: list) -> None:
         settings.atomic_write(path, json.dumps(export_rows(marks)).encode())
 
 
-def check_closed() -> None:
-    command = (["tasklist", "/FO", "CSV", "/NH"] if sys.platform == "win32"
-               else ["ps", "-axww", "-o", "command="])
+def _windows_processes() -> bytes:
+    """Names of every running program, straight from Windows. Needs no admin rights or other program."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Entry(ctypes.Structure):  # PROCESSENTRY32W
+        _fields_ = [
+            ("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+            ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
+            ("th32ParentProcessID", wintypes.DWORD), ("pcPriClassBase", wintypes.LONG), ("dwFlags", wintypes.DWORD),
+            ("szExeFile", wintypes.WCHAR * 260),
+        ]
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    for fn in (k32.Process32FirstW, k32.Process32NextW):
+        fn.argtypes = [wintypes.HANDLE, ctypes.POINTER(Entry)]
+        fn.restype = wintypes.BOOL
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+
+    snapshot = k32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    if snapshot in (None, ctypes.c_void_p(-1).value):
+        raise ctypes.WinError(ctypes.get_last_error())
     try:
-        result = subprocess.run(command, capture_output=True, check=True, timeout=10)
-        if not result.stdout.strip():
+        entry, names = Entry(), []
+        entry.dwSize = ctypes.sizeof(Entry)
+        more = k32.Process32FirstW(snapshot, ctypes.byref(entry))
+        while more:
+            names.append(entry.szExeFile)
+            more = k32.Process32NextW(snapshot, ctypes.byref(entry))
+        if ctypes.get_last_error() != 18:  # ERROR_NO_MORE_FILES = reached the end; anything else is a partial list
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        k32.CloseHandle(snapshot)
+    return "\n".join(names).encode("utf-8", "replace")
+
+
+def _processes() -> bytes:
+    if sys.platform != "win32":
+        return subprocess.run(
+            ["ps", "-axww", "-o", "command="], capture_output=True, check=True, timeout=10
+        ).stdout
+    try:
+        return _windows_processes()
+    except OSError:
+        # stdin has to be given: an app without a console may not have a usable one
+        tasklist = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "tasklist.exe")
+        return subprocess.run(
+            [tasklist, "/FO", "CSV", "/NH"], stdin=subprocess.DEVNULL, capture_output=True, check=True, timeout=30,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        ).stdout
+
+
+def check_closed() -> None:
+    try:
+        processes = _processes()
+        if not processes.strip():
             raise OSError("empty process list")
     except (OSError, subprocess.SubprocessError) as exc:
-        raise GameError("Cannot check whether hololive Dreams is closed on this computer.") from exc
-    if b"hololive-dreams.exe" in result.stdout.lower():
+        raise GameError(f"Cannot check whether hololive Dreams is closed on this computer. ({exc})") from exc
+    if b"hololive-dreams.exe" in processes.lower():
         raise GameError("Close hololive Dreams on every device before exporting Free Chats.")
 
 

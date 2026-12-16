@@ -13,7 +13,7 @@ import customtkinter as ctk
 import tkinter as tk
 from tkinter import filedialog
 
-from . import __version__, holoworks, hoshidori, settings, text, updater
+from . import __version__, holoworks, hoshidori, inventory_link, settings, text, updater
 from .client import GameClient
 from .sources import credential, steam, transfer
 
@@ -1252,7 +1252,7 @@ class App(ctk.CTk):
 
     # ------------------------------------------------------------ results
 
-    def _file_card(self, parent, badge: str, color: str, name: str, where: str, hint: str) -> None:
+    def _file_card(self, parent, badge: str, color: str, name: str, where: str, hint: str):
         card = ctk.CTkFrame(parent, corner_radius=12, border_width=1, fg_color=C.SOFT, border_color=C.LINE)
         card.pack(fill="x", pady=5)
         ctk.CTkLabel(
@@ -1269,6 +1269,32 @@ class App(ctk.CTk):
         # Wrap to the card's real width instead of a fixed one, so the text uses the space it has
         self._autowrap(where_lbl, 8)
         self._autowrap(hint_lbl, 8)
+        return txt
+
+    def _link_button(self, parent, report: dict) -> None:
+        """Copies a link that opens this inventory in HoshiDori, for review there."""
+        row = ctk.CTkFrame(parent, fg_color="transparent")
+        row.pack(fill="x", pady=(10, 0))
+        note = ctk.CTkLabel(row, text="", font=F(12), text_color=C.MUTED, anchor="w", justify="left", wraplength=480)
+
+        def copy() -> None:
+            try:
+                url = inventory_link.from_report(report)
+            except Exception as e:  # noqa: BLE001 - the file is still there to import
+                note.configure(text=text.UI_LINK_FAILED.format(error=e), text_color=C.ERR)
+            else:
+                self.clipboard_clear()
+                self.clipboard_append(url)
+                self.update_idletasks()
+                btn.configure(text=text.UI_BTN_LINK_COPIED)
+                note.configure(text=text.UI_LINK_COPIED, text_color=C.MUTED)
+            note.pack(side="left", fill="x", expand=True, padx=(12, 0))
+            self.after(120, self._fit_window)  # after the note has wrapped
+
+        btn = self._primary(row, text.UI_BTN_COPY_LINK, copy, width=170)
+        btn.configure(height=38)
+        btn.pack(side="left", anchor="n")
+        self._autowrap(note, 200)  # row width minus the button and gap
 
     def _show_done(self, info: dict) -> None:
         body, footer = self._screen(len(self._steps) - 1, text.UI_DONE_TITLE, self._t("UI_DONE_SUB"), done_upto=len(self._steps))
@@ -1304,10 +1330,11 @@ class App(ctk.CTk):
         if hsdr:
             hp = Path(hsdr["dest"])
             folder = str(hp.parent) if not info.get("dest") else folder
-            self._file_card(
+            inventory_card = self._file_card(
                 scroll, ".json", C.OK, hp.name, str(hp.parent),
                 text.UI_DONE_HSDR_HINT.format(owned=hsdr["owned"], total=hsdr["total"], ranks=hsdr["ranks"]),
             )
+            self._link_button(inventory_card, hsdr)
             if hsdr.get("boardsDest"):
                 bp = Path(hsdr["boardsDest"])
                 self._file_card(
