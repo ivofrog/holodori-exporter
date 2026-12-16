@@ -2,9 +2,9 @@
 
 Export your **hololive Dreams** account for [holodori.best](https://holodori.best), **HoshiDori**, or both. The app saves the files on your computer so you can review them before importing them.
 
-[Download the latest release](https://github.com/ivofrog/holodori-exporter/releases/latest) · [Free Chats](#free-chats-for-holodoribest) · [What’s new in 1.4.0](#140) · [Credits](#credits)
+[Download the latest release](https://github.com/ivofrog/holodori-exporter/releases/latest) · [Free Chats](#free-chats-for-holodoribest) · [What’s new in 1.4.1](#141) · [Credits](#credits)
 
-> **Exporter v1.4.0** · hololive Dreams v1.3.1 · holodori.best v5.12.0 · HoshiDori v2.0.0-beta.2
+> **Exporter v1.4.1** · hololive Dreams v1.3.1 · holodori.best v5.12.0 · HoshiDori v2.0.0-beta.2
 
 ## Usage (Release)
 
@@ -27,7 +27,7 @@ Download the ZIP for your system from [Releases](https://github.com/ivofrog/holo
 | File | Where to import it |
 | --- | --- |
 | `<user id>.hdbest` or `<user id>.free-chats.hdbest` | holodori.best → **My Game Data → Profiles** → **Upload Profile** or **Update Current Profile** |
-| `<user id>.hoshidori.json` | HoshiDori → **Inventory → Import JSON** |
+| `<user id>.hoshidori.json` | HoshiDori → **Inventory → Import JSON**, or use **Copy import link** |
 | `<user id>.hoshidori-holoboards.json` | HoshiDori → **Holoboard → ⋯ → Import JSON** |
 
 The first time you open the app, holodori.best is on and HoshiDori is off. The app remembers those two choices. **Export Free Chats in all areas** starts off each time you launch the app.
@@ -85,6 +85,8 @@ When you open the app, it checks GitHub for a newer release. Click **new version
 Select **HoshiDori** under **Export for**. To keep your custom cards, presets, defaults and upgrade bonus, first export your current inventory from HoshiDori. Click **Import HoshiDori Inventory** in the exporter and select that JSON file.
 
 The exporter saves an inventory file and, if you have holoboards to export, a separate holoboard file. Import each file on its own page. HoshiDori adds the holoboards as a new profile and leaves your existing profiles in place.
+
+You can also click **Copy import link** on the results screen. Select your profile in HoshiDori, then open the link in the same browser. HoshiDori lists every change for you to review before anything is saved. The link updates cards, holomem ranks, cubes and hexas, and the memory bonus. It leaves your custom cards, presets, defaults and upgrade bonus as they are. Holoboards still need their file. The link contains your inventory, so keep it private.
 
 | HoshiDori field | How the exporter fills it |
 | --- | --- |
@@ -260,6 +262,11 @@ Basic knowledge on how to intercept network requests (or use a proxy) is require
 - Special thanks to **JSarvise** for helping with the Free Chat exporter and sharing how [holobuilder](https://github.com/JSarvise/holobuilder) reads Free Chats and visits Park areas.
 
 ## Changelog
+
+### 1.4.1
+
+- Added **Copy import link** for HoshiDori. Open the link to review and apply your inventory without importing the file.
+- Changed how the Free Chat scan checks that the game is closed on Windows, to fix “Cannot check whether hololive Dreams is closed on this computer.” If the check still fails, the message now includes the reason.
 
 ### 1.4.0
 
